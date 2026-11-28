@@ -353,8 +353,12 @@ class SwitchClient:
             if "login.html" in r.text:
                 self._logged_in = False
                 raise SwitchError(f"{endpoint}: the switch rejected the session right after login")
-        if r.status_code == 404 and default is not _UNSET:
-            return default  # endpoint removed in this firmware
+        if default is not _UNSET and (r.status_code == 404 or (
+                r.status_code == 400 and "Invalid request" in r.text)):
+            # endpoint removed in this firmware: 1.0.0.6 (SKS3200-8E2X) answers an unknown or removed
+            # endpoint, systemtime_settings.json and sntp_setting.json included, with
+            # "400 Bad Request: Invalid request"
+            return default
         if r.status_code != 200:
             raise SwitchError(f"{endpoint}: switch answered HTTP {r.status_code}")
         self.answered_at = time.monotonic()
@@ -451,7 +455,8 @@ class SwitchClient:
 
     # Time/SNTP and EEE (power-saving) config endpoints were removed in switch
     # firmware 1.0.0.5+. On those versions the endpoint no longer exists and the
-    # switch answers with an empty body, so `default=None` signals "feature not
+    # switch answers with an empty body (1.0.0.6: HTTP 400 "Invalid request", like any unknown
+    # endpoint), so `default=None` signals "feature not
     # supported on this firmware" (distinct from a real, empty `{}` payload).
     async def get_time(self):
         return await self._get("systemtime_settings.json", default=None)
