@@ -128,13 +128,14 @@ const applying = ref(false)
 const loadError = ref('')
 const draft = reactive({ id: 1, name: '', mode: 2, timeout: 0, ports: [] })
 
-// A port is in a group as soon as its type is static LAG (1) or LACP (2). On 2.0.0.x the groups
-// are 0-15, group 0 included (issue #3), and a static group and an LACP group of the same number
-// are two groups (the switch keeps them apart).
-const firstGroup = computed(() => sw.current?.firmware_line === 2 ? 0 : 1)
+// A port is in a group as soon as its type is static LAG (1) or LACP (2). The groups are 0-15,
+// group 0 included: on 2.0.0.x (issue #3) and on 1.0.0.x too (a 1.0.0.6 SKS3200-8E2X reports the
+// members of an LACP group made on its own page as group 0). A static group and an LACP group of
+// the same number are two groups (the switch keeps them apart).
+const FIRST_GROUP = 0
 const groups = computed(() => {
   const map = {}
-  allPorts.value.filter(p => p.type > 0 && p.group >= firstGroup.value).forEach(p => {
+  allPorts.value.filter(p => p.type > 0 && p.group >= FIRST_GROUP).forEach(p => {
     const key = `${p.type}-${p.group}`
     if (!map[key]) map[key] = { key, id: p.group, mode: p.type, ports: [], allUp: true }
     map[key].ports.push(p)
@@ -146,7 +147,7 @@ const usedPorts = computed(() => new Set(groups.value.flatMap(g => g.ports.map(p
 const availablePorts = computed(() => allPorts.value.filter(p => !usedPorts.value.has(p.port)))
 const availableGroupIds = computed(() => {
   const used = new Set(groups.value.map(g => g.id))
-  return Array.from({ length: 16 - firstGroup.value }, (_, i) => i + firstGroup.value).filter(i => !used.has(i))
+  return Array.from({ length: 16 - FIRST_GROUP }, (_, i) => i + FIRST_GROUP).filter(i => !used.has(i))
 })
 const mixedMedia = computed(() => draft.ports.some(p => p >= 9) && draft.ports.some(p => p < 9))
 
@@ -165,7 +166,7 @@ async function load() {
 }
 
 function openCreate() {
-  Object.assign(draft, { id: availableGroupIds.value[0] ?? firstGroup.value, name: '', mode: 2, timeout: 0, ports: [] })
+  Object.assign(draft, { id: availableGroupIds.value[0] ?? FIRST_GROUP, name: '', mode: 2, timeout: 0, ports: [] })
   modal.value = true
 }
 
