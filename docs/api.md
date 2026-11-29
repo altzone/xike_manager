@@ -100,7 +100,7 @@ switch runs; where an endpoint answers differently on 2.0.0.x, its row says so. 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/switches/{id}/lag` | LAG config + group names |
-| POST | `/api/switches/{id}/lag` | Apply LAG `{"system_priority","ports":[{"port","type","timeout","priority","group"}],"group_names"}` → `{"ok","warnings"}`. `group` 0-31 (the switch's page offers 0-15; on 2.0.0.x group 0 is a group like the others); `system_priority` 1-65535 on 1.0.0.x, 0-65535 on 2.0.0.x. On 2.0.0.x the request sent to the switch is the one its own page sends: each port's type, then only the settings that type uses |
+| POST | `/api/switches/{id}/lag` | Apply LAG `{"system_priority","ports":[{"port","type","timeout","priority","group"}],"group_names"}` → `{"ok","warnings"}`. `group` 0-31 (the switch's page offers 0-15; group 0 is a group like the others, on 1.0.0.x and 2.0.0.x); `system_priority` 1-65535 on 1.0.0.x, 0-65535 on 2.0.0.x. On 2.0.0.x the request sent to the switch is the one its own page sends: each port's type, then only the settings that type uses |
 
 ## System
 
