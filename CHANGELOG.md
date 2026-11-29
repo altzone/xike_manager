@@ -3,6 +3,20 @@
 All notable changes to SwitchPilot are listed here. Upgrading an existing install is described in
 [docs/upgrade.md](docs/upgrade.md).
 
+## [2.4.2] - 2026-11-29
+
+### Changed
+- **1.0.0.x: link aggregation changes are sent the way the switch's own page sends them, and
+  checked.** The LAG page built into 1.0.0.3, 1.0.0.4 and 1.0.0.6 (the same page in all three, read
+  in the firmware images published by Xikestor) sends each port's type, then only the settings that
+  type uses: the group for a static LAG, the LACP timeout and the group for LACP. SwitchPilot sent
+  every setting for every port, and with it a per-port LACP priority that these firmwares do not
+  have at all. This is the kind of difference that came before a management outage on a 2.0.0.x
+  switch (fixed in 2.3.4); no problem was reported on 1.0.0.x, but SwitchPilot now sends exactly
+  what the page sends. It also reads the change back, as on 2.0.0.x: when the switch refuses it or
+  does not apply it, SwitchPilot puts the previous setting back and says so, where it used to
+  report success.
+
 ## [2.4.1] - 2026-11-29
 
 ### Fixed

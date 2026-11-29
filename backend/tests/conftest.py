@@ -113,6 +113,21 @@ class MockSwitch:
             return None
         self.responders[endpoint] = responder
 
+    def _apply_lag(self, body: dict) -> httpx.Response:
+        """1.0.0.x port_trunk.c: reads system_priority and, per port, the type, LACP timeout and group
+        it is given (a setting left out keeps its value); answers with nothing when it applied."""
+        trunk = self.state["port_trunk_cfg.json"]
+        for key, value in body.items():
+            if key == "system_priority":
+                trunk[key] = value
+                continue
+            for name in ("portTypeId_", "lacpTimeoutId_"):
+                if key.startswith(name) and f"Port_{key[len(name):]}" in trunk:
+                    trunk[f"Port_{key[len(name):]}"][key] = value
+            if key.startswith("Port_") and key.endswith("_grpInd") and key[:-len("_grpInd")] in trunk:
+                trunk[key[:-len("_grpInd")]][key] = value
+        return httpx.Response(200, text="")
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.lstrip("/")
         if path == "authorize":
@@ -131,6 +146,8 @@ class MockSwitch:
         if request.method == "POST":
             body = json.loads(request.content or b"{}")
             self.posts.append((path, body))
+            if path == "port_trunk_cfg.json":
+                return self._apply_lag(body)
             return httpx.Response(200, text="OK")
         self.gets.append(str(request.url))
         if path in self.state:

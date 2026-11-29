@@ -93,6 +93,7 @@ Every row that matches the version you ran applies to you; an older version matc
 
 | You ran | Once after the update | Details |
 |---|---|---|
+| 2.4.1 or older, with a 1.0.0.x switch | Nothing to do. Link aggregation changes are now sent the way the switch's own page sends them, and read back. | [CHANGELOG 2.4.2](../CHANGELOG.md) |
 | 2.4.0 or older, with a 1.0.0.x switch | A link aggregation group in group 0 (the switch's own page can make one) now shows on the LAG page; before, its ports were offered as free. | [CHANGELOG 2.4.1](../CHANGELOG.md) |
 | 2.3.4 or older, running the server outside Docker | Install `backend/requirements.txt` again (new libraries, PyJWT instead of python-jose). In Docker there is nothing to do: you stay logged in. | [CHANGELOG 2.4.0](../CHANGELOG.md) |
 | 2.3.3 or older, with a 2.0.0.x switch | Link aggregation can be changed again; SwitchPilot now sends the same request as the switch's own page. A LAG in group 0 now shows on the LAG page. | [CHANGELOG 2.3.4](../CHANGELOG.md) |

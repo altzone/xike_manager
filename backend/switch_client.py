@@ -30,6 +30,7 @@ V2_MAC_MAX_PAGES = 40   # read at most this many pages of the dynamic table (200
 # 2.0.0.x: highest storm control rate, Mbps. The firmware takes 1-1000, but a 2.0.0.3 unit keeps the
 # limit in 16 bits of kbit/s: above 65 Mbps it reads back wrapped (500 -> 41, issue #3)
 V2_STORM_MAX = 65
+V1_LAG_PAGE_ROW = {9: 10, 10: 9}  # 1.0.0.x LAG page: firmware index -> its row (front-panel order)
 STATUS_MAX_AGE = 60     # seconds a status.json reading may be reused for "is it online?"
 # 2.0.0.x storm control: traffic type as the switch names it in a request -> its key in the reading
 STORM_TYPES = {"broadcast": "sctrl_bcast", "multicast": "sctrl_mcast",
@@ -835,14 +836,28 @@ class SwitchClient:
         """ports: [{"port": 9, "type": 1, "timeout": 0, "priority": 128, "group": 1}, ...] (user-facing ports)"""
         if await self.is_v2():
             return await self._post("port_trunk_cfg.json", self._lag_body_v2(system_priority, ports))
-        post = {"system_priority": str(system_priority)}
-        for p in ports:
-            internal = self.to_internal(p["port"])
-            post[f"portTypeId_{internal}"] = str(p["type"])
-            post[f"portPriorityId_{internal}"] = str(p.get("priority", 128))
-            post[f"lacpTimeoutId_{internal}"] = str(p["timeout"])
-            post[f"Port_{internal}_grpInd"] = str(p["group"])
-        return await self._post("port_trunk_cfg.json", post)
+        answer = await self._post("port_trunk_cfg.json", self._lag_body_v1(system_priority, ports))
+        if answer.strip():  # the switch's own page takes anything but an empty answer as a failure
+            raise SwitchError(f"port_trunk_cfg.json: the switch answered that the change failed ({answer.strip()[:80]})")
+        return answer
+
+    def _lag_body_v1(self, system_priority: int, ports: list[dict]) -> dict:
+        """1.0.0.x: what its own page sends (link_aggregation.html, the same in 1.0.0.3, 1.0.0.4 and
+        1.0.0.6). Its rows go in front-panel order and name their fields with the firmware's index
+        (9 and 10 swapped, V1_LAG_PAGE_ROW). Each port's type, then the LACP timeout (LACP only) and
+        the group (static LAG and LACP): the page greys out the others and leaves them out. The system
+        priority last. These firmwares have no per-port LACP priority: portPriorityId is in neither
+        the page nor the switch's code."""
+        body = {}
+        for p in sorted(ports, key=lambda p: V1_LAG_PAGE_ROW.get(self.to_internal(p["port"]), self.to_internal(p["port"]))):
+            i, kind = self.to_internal(p["port"]), int(p["type"])
+            body[f"portTypeId_{i}"] = str(kind)
+            if kind == 2:
+                body[f"lacpTimeoutId_{i}"] = str(p.get("timeout", 0))
+            if kind in (1, 2):
+                body[f"Port_{i}_grpInd"] = str(p.get("group", 0))
+        body["system_priority"] = str(system_priority)
+        return body
 
     def _lag_body_v2(self, system_priority: int, ports: list[dict]) -> dict:
         """2.0.0.x: what its own page sends. Each port's type, then only the settings that type uses

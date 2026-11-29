@@ -272,7 +272,7 @@ def test_lag_names_and_validation(api):
     assert api.post(f"/api/switches/{sid}/lag", json={"ports": [{"port": 2, "type": 1}, {"port": 2, "type": 1}]}).status_code == 400
     assert api.post(f"/api/switches/{sid}/lag", json={"ports": [{"port": 2, "type": 2, "group": 1}]}).status_code == 200
     posted = api.mock.posted("port_trunk_cfg.json")[-1]
-    assert posted["portTypeId_2"] == "2" and posted["portPriorityId_2"] == "128"
+    assert posted["portTypeId_2"] == "2" and posted["Port_2_grpInd"] == "1" and "portPriorityId_2" not in posted
 
 
 def test_sntp_and_time_inputs(api):

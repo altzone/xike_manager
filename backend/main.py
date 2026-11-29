@@ -419,11 +419,12 @@ async def _require_writable(client: SwitchClient, feature: str):
                                  "setting is not confirmed on a real switch, so nothing was sent to the switch.")
 
 
-async def _write_v2(client: SwitchClient, what: str, write, applied, restore):
-    """2.0.0.x: write, read back with applied(), and on an error or a difference put the state read
-    before the write back with restore() (True when its own read-back matches), then report it.
-    Nothing is saved then; without the put-back, the next change saved from SwitchPilot (the save
-    is global) would keep a half-done one."""
+async def _write_checked(client: SwitchClient, what: str, write, applied, restore, saved_by_write=False):
+    """Write, read back with applied(), and on an error or a difference put the state read before
+    the write back with restore() (True when its own read-back matches), then report it. Every
+    2.0.0.x write: nothing is saved then; without the put-back, the next change saved from
+    SwitchPilot (the save is global) would keep a half-done one. saved_by_write: a write the switch
+    keeps by itself (1.0.0.x LAG), so the put-back is kept too."""
     error = None
     try:
         result = await write()
@@ -437,10 +438,15 @@ async def _write_v2(client: SwitchClient, what: str, write, applied, restore):
         restored = False
     head = (f"Firmware {client.fw_ver} answered OK but did not apply {what}." if error is None
             else f"Changing {what} failed on firmware {client.fw_ver} ({error}).")
-    tail = ("The previous setting was put back; nothing was saved." if restored else
-            "Putting the previous setting back failed too, so the switch may run part of the change. Nothing was "
-            "saved: restart the switch to go back to its saved configuration before changing anything else in "
-            "SwitchPilot (the next change would save it).")
+    if saved_by_write:
+        tail = ("The previous setting was put back." if restored else
+                "Putting the previous setting back failed too, so the switch may run part of the change: check it "
+                "on the switch's own page.")
+    else:
+        tail = ("The previous setting was put back; nothing was saved." if restored else
+                "Putting the previous setting back failed too, so the switch may run part of the change. Nothing "
+                "was saved: restart the switch to go back to its saved configuration before changing anything "
+                "else in SwitchPilot (the next change would save it).")
     raise HTTPException(502, f"{head} {tail}")
 
 
@@ -1054,9 +1060,9 @@ async def create_vlan(switch_id: int, req: VlanCreate, user=Depends(require_admi
                     await client.delete_vlans_v2([req.vlan_id])
                 return (await client.get_vlan_table_v2()).get(req.vlan_id) == old
 
-            await _write_v2(client, f"VLAN {req.vlan_id}",
-                            lambda: client.set_vlans_v2([{"vlan_id": req.vlan_id, "name": name, "ports": ports}]),
-                            applied, restore)
+            await _write_checked(client, f"VLAN {req.vlan_id}",
+                               lambda: client.set_vlans_v2([{"vlan_id": req.vlan_id, "name": name, "ports": ports}]),
+                               applied, restore)
             await _save_v2(client, warnings)
         async with aiosqlite.connect(DB_PATH) as db:
             await db.execute("INSERT OR REPLACE INTO vlans (switch_id, vlan_id, name) VALUES (?,?,?)",
@@ -1099,9 +1105,9 @@ async def rename_vlan(switch_id: int, vlan_id: int, req: VlanRename, user=Depend
                     await client.set_vlans_v2([{"vlan_id": vlan_id, "name": old["name"], "ports": old["ports"]}])
                     return (await client.get_vlan_table_v2()).get(vlan_id) == old
 
-                await _write_v2(client, f"the name of VLAN {vlan_id}",
-                                lambda: client.set_vlans_v2([{"vlan_id": vlan_id, "name": name, "ports": old["ports"]}]),
-                                applied, restore)
+                await _write_checked(client, f"the name of VLAN {vlan_id}",
+                                   lambda: client.set_vlans_v2([{"vlan_id": vlan_id, "name": name, "ports": old["ports"]}]),
+                                   applied, restore)
                 await _save_v2(client, warnings)
     async with aiosqlite.connect(DB_PATH) as db:
         if on_switch:
@@ -1319,8 +1325,8 @@ async def set_stp(switch_id: int, cfg: StpConfig, user=Depends(require_admin)):
             await client.set_stp(before["enabled"], before["mode"], [p["port"] for p in before["ports"] if p["edge"]])
             return (await client.get_stp())["enabled"] == before["enabled"]
 
-        await _write_v2(client, "the STP setting", lambda: client.set_stp(cfg.enabled, cfg.mode, cfg.edge_ports),
-                        applied, restore)
+        await _write_checked(client, "the STP setting", lambda: client.set_stp(cfg.enabled, cfg.mode, cfg.edge_ports),
+                           applied, restore)
         # STP and loop detection are alternatives on the switch's own page. Detection goes off only
         # once STP runs, so a failed write never leaves the network with neither.
         result["loop_turned_off"] = False
@@ -1373,7 +1379,7 @@ async def set_loop(switch_id: int, cfg: LoopConfig, user=Depends(require_admin))
         back = await client.get_loop()
         return (back["enabled"], back["prevention"]) == (cur["enabled"], cur["prevention"])
 
-    await _write_v2(client, "the loop detection setting", lambda: client.set_loop_v2(**want), applied, restore)
+    await _write_checked(client, "the loop detection setting", lambda: client.set_loop_v2(**want), applied, restore)
     # STP goes off only once detection runs, so a failed write never leaves the network with neither
     result = {"ok": True, "warnings": [], "stp_turned_off": False}
     if want["enabled"] and await client.stp_off_v2():
@@ -1418,8 +1424,8 @@ async def set_storm(switch_id: int, cfg: StormConfig, user=Depends(require_admin
         await client.set_storm_ports_v2(previous)
         return await matches(previous)
 
-    sent = await _write_v2(client, "the storm control limits", lambda: client.set_storm_ports_v2(target, before),
-                           lambda: matches(target), restore)
+    sent = await _write_checked(client, "the storm control limits", lambda: client.set_storm_ports_v2(target, before),
+                              lambda: matches(target), restore)
     result = {"ok": True, "warnings": [], "requests": sent}
     await _save_v2(client, result["warnings"])
     await _log_change(switch_id, user, "storm", {**cfg.model_dump(), "types": types})
@@ -1457,8 +1463,8 @@ async def set_igmp(switch_id: int, cfg: IgmpConfig, user=Depends(require_admin))
         await client.set_igmp_v2(*before)
         return state(await client.get_igmp_config()) == before
 
-    await _write_v2(client, "the IGMP snooping setting", lambda: client.set_igmp_v2(*want),
-                    lambda: _igmp_is(client, state, want), restore)
+    await _write_checked(client, "the IGMP snooping setting", lambda: client.set_igmp_v2(*want),
+                       lambda: _igmp_is(client, state, want), restore)
     result = {"ok": True, "warnings": []}
     await _save_v2(client, result["warnings"])
     await _log_change(switch_id, user, "igmp", {"enabled": cfg.enabled, "fast_leave": cfg.fast_leave,
@@ -1507,9 +1513,9 @@ async def set_mirror(switch_id: int, cfg: MirrorConfig, user=Depends(require_adm
             return (now["monitoring_port"] == before["monitoring_port"]
                     and flags(now, now["monitoring_port"]) == flags(before, before["monitoring_port"]))
 
-        await _write_v2(client, "the port mirroring setting",
-                        lambda: client.set_mirror(cfg.monitoring_port, cfg.mirrored_ports, cfg.ingress, cfg.egress),
-                        applied, restore)
+        await _write_checked(client, "the port mirroring setting",
+                           lambda: client.set_mirror(cfg.monitoring_port, cfg.mirrored_ports, cfg.ingress, cfg.egress),
+                           applied, restore)
         await _save_v2(client, result["warnings"])
     await _log_change(switch_id, user, "mirror", cfg.model_dump())
     return result
@@ -1601,30 +1607,31 @@ async def set_lag(switch_id: int, cfg: LagConfig, user=Depends(require_admin)):
             raise HTTPException(400, f"Port {p.port} is listed twice")
         seen.add(p.port)
     result = {"ok": True, "warnings": []}
-    if not await client.is_v2():
-        if cfg.system_priority < 1:  # 0 is only known to be accepted by 2.0.0.x (its own page allows it)
-            raise HTTPException(422, "The LACP system priority must be 1-65535")
-        await client.set_lag(cfg.system_priority, [p.model_dump() for p in cfg.ports])
-    else:
-        before = await client.get_lag()
+    v2 = await client.is_v2()
+    if not v2 and cfg.system_priority < 1:  # 0 is only known to be accepted by 2.0.0.x (its own page allows it)
+        raise HTTPException(422, "The LACP system priority must be 1-65535")
+    before = await client.get_lag()
 
-        def groups(ports):
-            return {(p["port"], p["type"], p["group"] if p["type"] else 0) for p in ports}
+    def groups(ports):
+        return {(p["port"], p["type"], p["group"] if p["type"] else 0) for p in ports}
 
-        async def applied():
-            now = await client.get_lag()
-            by_port = {p["port"]: p for p in now["ports"]}
-            return int(now["system_priority"]) == cfg.system_priority and all(
-                (by_port[p.port]["type"], by_port[p.port]["group"] if p.type else 0) == (p.type, p.group if p.type else 0)
-                for p in cfg.ports)
+    async def applied():
+        now = await client.get_lag()
+        by_port = {p["port"]: p for p in now["ports"]}
+        return int(now["system_priority"]) == cfg.system_priority and all(
+            (by_port[p.port]["type"], by_port[p.port]["group"] if p.type else 0) == (p.type, p.group if p.type else 0)
+            for p in cfg.ports)
 
-        async def restore():
-            await client.set_lag(int(before["system_priority"]), before["ports"])
-            now = await client.get_lag()
-            return groups(now["ports"]) == groups(before["ports"])
+    async def restore():
+        await client.set_lag(int(before["system_priority"]), before["ports"])
+        now = await client.get_lag()
+        return groups(now["ports"]) == groups(before["ports"])
 
-        await _write_v2(client, "the link aggregation setting",
-                        lambda: client.set_lag(cfg.system_priority, [p.model_dump() for p in cfg.ports]), applied, restore)
+    # 1.0.0.x saves a LAG change in the same request (it has no save_*.json for it); 2.0.0.x with save_all()
+    await _write_checked(client, "the link aggregation setting",
+                         lambda: client.set_lag(cfg.system_priority, [p.model_dump() for p in cfg.ports]), applied,
+                         restore, saved_by_write=not v2)
+    if v2:
         await _save_v2(client, result["warnings"])
     if cfg.group_names:
         await _save_lag_names(switch_id, cfg.group_names)
