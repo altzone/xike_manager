@@ -78,6 +78,38 @@ def test_get_does_not_retry_twice():
         asyncio.run(_client_with(handler).get_status())
 
 
+def test_removed_endpoints_answering_400_read_as_unsupported():
+    """1.0.0.6 answers the removed time/SNTP/EEE endpoints (and any unknown one) with 400."""
+    def handler(request):
+        if request.url.path == "/authorize":
+            return httpx.Response(200, text="setup.html")
+        return httpx.Response(400, text="Error 400: Bad Request\nBad Request: Invalid request")
+
+    async def reads():
+        c = _client_with(handler)
+        try:
+            return await c.get_time(), await c.get_sntp(), await c.get_eee()
+        finally:
+            await c.close()
+
+    assert asyncio.run(reads()) == (None, None, None)
+
+
+def test_other_400_answers_still_raise():
+    """Only the firmware's "Invalid request" answer means removed; a read without a default raises."""
+    def handler(request):
+        if request.url.path == "/authorize":
+            return httpx.Response(200, text="setup.html")
+        if request.url.path == "/sntp_setting.json":
+            return httpx.Response(400, text="Bad Request: missing field")
+        return httpx.Response(400, text="Error 400: Bad Request\nBad Request: Invalid request")
+
+    from switch_client import SwitchError
+    with pytest.raises(SwitchError):
+        asyncio.run(_client_with(handler).get_sntp())
+    with pytest.raises(SwitchError):
+        asyncio.run(_client_with(handler).get_status())
+
 def test_model_falls_back_to_des_on_newer_firmware(api):
     api.mock.state["status.json"] = {"des": "SKS3200-8E2X", "fw_ver": "2.0.0.3", "hw_ver": "A0",
                                      "sys_macaddr": "8C:A6:82:00:00:02", "temperature": "40"}
