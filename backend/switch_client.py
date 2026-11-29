@@ -455,9 +455,9 @@ class SwitchClient:
 
     # Time/SNTP and EEE (power-saving) config endpoints were removed in switch
     # firmware 1.0.0.5+. On those versions the endpoint no longer exists and the
-    # switch answers with an empty body (1.0.0.6: HTTP 400 "Invalid request", like any unknown
-    # endpoint), so `default=None` signals "feature not
-    # supported on this firmware" (distinct from a real, empty `{}` payload).
+    # switch answers with an empty body (1.0.0.6: HTTP 400 "Invalid request", like
+    # any unknown endpoint), so `default=None` signals "feature not supported on
+    # this firmware" (distinct from a real, empty `{}` payload).
     async def get_time(self):
         return await self._get("systemtime_settings.json", default=None)
 

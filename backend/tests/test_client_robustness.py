@@ -110,6 +110,7 @@ def test_other_400_answers_still_raise():
     with pytest.raises(SwitchError):
         asyncio.run(_client_with(handler).get_status())
 
+
 def test_model_falls_back_to_des_on_newer_firmware(api):
     api.mock.state["status.json"] = {"des": "SKS3200-8E2X", "fw_ver": "2.0.0.3", "hw_ver": "A0",
                                      "sys_macaddr": "8C:A6:82:00:00:02", "temperature": "40"}

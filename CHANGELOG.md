@@ -3,6 +3,20 @@
 All notable changes to SwitchPilot are listed here. Upgrading an existing install is described in
 [docs/upgrade.md](docs/upgrade.md).
 
+## [2.4.1] - 2026-11-29
+
+### Fixed
+- **1.0.0.x: link aggregation groups in group 0 were missing from the LAG page**, and their ports
+  were offered as free when creating a group, so a working bond could be broken from there. The
+  switch's own page can make a group in group 0, and SwitchPilot skipped group 0 on 1.0.0.x (2.3.4
+  fixed it for 2.0.0.x only). The LAG page now shows groups 0 to 15 on both firmware lines. Reported
+  and fixed by @rickduggan on two 1.0.0.6 switches (issue #5, pull request #7).
+- **1.0.0.6: the System page showed an error where the clock and SNTP settings would be.** These
+  settings were removed from 1.0.0.5 on; 1.0.0.6 answers them with "400 Invalid request", as it
+  answers any unknown address, where 1.0.0.5 answered with nothing. SwitchPilot now shows them as
+  not supported on this firmware, as on 1.0.0.5. Reported and fixed by @rickduggan (issue #6, pull
+  request #8).
+
 ## [2.4.0] - 2026-10-22
 
 ### Security
